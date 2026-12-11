@@ -1,52 +1,116 @@
+x-service-defaults: &service-defaults
+  networks:
+    - dockworks-network
+  restart: unless-stopped
+
+x-zaken-networks: &zaken-networks
+  networks:
+    - dockworks-network
+    - zaken-dev
+    - zaken-acc
+    - zaken-prd
+
+x-media-environment: &media-environment
+  PUID: ${PUID:-501}
+  PGID: ${PGID:-20}
+  TZ: ${TZ:-Europe/Amsterdam}
+
 services:
-  traefik_3-2:
+  traefik_3-8:
+    <<: *service-defaults
     build:
-      context: ./services/traefik/3-2
+      context: ./services/traefik/3-8
       dockerfile: Dockerfile
-    container_name: dockworks_traefik_3-2
+    container_name: dockworks_traefik_3-8
+    restart: unless-stopped
+    # Lets containers reach *.ivoplas.dev through Traefik (inside Docker
+    # those names otherwise resolve to the container's own 127.0.0.1).
+    # Zaken OTAP: each environment is its own Zaken installation on its own
+    # network (zaken-dev/acc/prd), so service names like "database" don't clash.
+    networks:
+      dockworks-network:
+        aliases: &ivoplas-aliases
+          - zaken-dev.ivoplas.dev
+          - zaken-acc.ivoplas.dev
+          - zaken-prd.ivoplas.dev
+          - rustfs.ivoplas.dev
+          - forgejo.ivoplas.dev
+      zaken-dev: {aliases: *ivoplas-aliases}
+      zaken-acc: {aliases: *ivoplas-aliases}
+      zaken-prd: {aliases: *ivoplas-aliases}
     command:
-      - "--api.insecure=true"
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
+      - '--providers.docker.defaultRule=Host(`{{ normalize (index .Labels "com.docker.compose.service") }}.ivoplas.dev`)'
+      - "--providers.file.directory=/dynamic"
+      - "--providers.file.watch=true"
       - "--entrypoints.web.address=:80"
       - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.websecure.asDefault=true"
+      - "--entrypoints.websecure.http.tls=true"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      # Sablier: start a sleeping Zaken stack on the first request (see service sablier)
+      - "--experimental.plugins.sablier.modulename=github.com/sablierapp/sablier-traefik-plugin"
+      - "--experimental.plugins.sablier.version=v1.6.0"
     ports:
-      - "80:80"
-      - "443:443"
-      - "8080:8080"
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks:
-      - dockworks-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "traefik", "healthcheck", "--ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      - ./services/traefik/3-8/certs:/certs:ro
+      - ./services/traefik/3-8/dynamic:/dynamic:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`traefik.ivoplas.dev`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))"
+      - "traefik.http.routers.dashboard.service=api@internal"
 
-  # MySQL 8 - Database
   mysql_8:
+    <<: *service-defaults
     build:
       context: ./services/mysql/8
       dockerfile: Dockerfile
     container_name: dockworks_mysql_8
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      TZ: ${TZ:-Europe/Amsterdam}
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-    networks:
-      - dockworks-network
-    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h localhost -u root -p"$${MYSQL_ROOT_PASSWORD}"
       interval: 30s
       timeout: 10s
       retries: 5
+      start_period: 30s
+
+  redis_6:
+    <<: [*zaken-networks, *service-defaults]
+    profiles:
+      - redis
+    build:
+      context: ./services/redis/6
+      dockerfile: Dockerfile
+    container_name: dockworks_redis_6
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   minio_2024-10-13:
+    <<: *service-defaults
+    profiles:
+      - minio
     build:
       context: ./services/minio/2024-10-13
       dockerfile: Dockerfile
@@ -55,23 +119,20 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
-    networks:
-      - dockworks-network
-    restart: unless-stopped
     labels:
       - "traefik.enable=true"
+
       # MinIO API
-      - "traefik.http.routers.minio-api.rule=Host(`minio.localhost`)"
-      - "traefik.http.routers.minio-api.entrypoints=web"
+      - "traefik.http.routers.minio-api.rule=Host(`minio.ivoplas.dev`)"
       - "traefik.http.routers.minio-api.service=minio-api"
       - "traefik.http.services.minio-api.loadbalancer.server.port=9000"
+
       # MinIO Console
-      - "traefik.http.routers.minio-console.rule=Host(`minio-console.localhost`)"
-      - "traefik.http.routers.minio-console.entrypoints=web"
+      - "traefik.http.routers.minio-console.rule=Host(`minio-console.ivoplas.dev`)"
       - "traefik.http.routers.minio-console.service=minio-console"
       - "traefik.http.services.minio-console.loadbalancer.server.port=9001"
     healthcheck:
@@ -80,31 +141,38 @@ services:
       timeout: 10s
       retries: 3
 
-  # Mailpit - Email Testing Tool
-  mailpit_1-21:
+  rustfs_1-0-7:
+    <<: *service-defaults
+    profiles:
+      - rustfs
     build:
-      context: ./services/mailpit/1-21
+      context: ./services/rustfs/1-0-7
       dockerfile: Dockerfile
-    container_name: dockworks_mailpit_1-21
+    container_name: dockworks_rustfs_1-0-7
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-dockworks}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-dockworks}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
     ports:
-      - "1025:1025"
-      - "8025:8025"
-    networks:
-      - dockworks-network
-    restart: unless-stopped
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - rustfs_data:/data
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.mailpit.rule=Host(`mailpit.localhost`)"
-      - "traefik.http.routers.mailpit.entrypoints=web"
-      - "traefik.http.services.mailpit.loadbalancer.server.port=8025"
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8025/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      - "traefik.http.routers.rustfs.rule=Host(`rustfs.ivoplas.dev`)"
+      - "traefik.http.routers.rustfs.service=rustfs"
+      - "traefik.http.services.rustfs.loadbalancer.server.port=9000"
+      - "traefik.http.routers.rustfs-console.rule=Host(`rustfs-console.ivoplas.dev`)"
+      - "traefik.http.routers.rustfs-console.service=rustfs-console"
+      - "traefik.http.services.rustfs-console.loadbalancer.server.port=9001"
 
-  # RabbitMQ 3 - Message Broker
   rabbitmq_3:
+    <<: [*zaken-networks, *service-defaults]
+    profiles:
+      - rabbitmq
     build:
       context: ./services/rabbitmq/3
       dockerfile: Dockerfile
@@ -113,17 +181,13 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-rabbitmq}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-rabbitmq}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
-    networks:
-      - dockworks-network
-    restart: unless-stopped
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.rabbitmq.rule=Host(`rabbitmq.localhost`)"
-      - "traefik.http.routers.rabbitmq.entrypoints=web"
+      - "traefik.http.routers.rabbitmq.rule=Host(`rabbitmq.ivoplas.dev`)"
       - "traefik.http.services.rabbitmq.loadbalancer.server.port=15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
@@ -131,29 +195,210 @@ services:
       timeout: 10s
       retries: 5
 
-  # Redis 6 - In-Memory Data Store
-  redis_6:
+  mailpit_1-21:
+    <<: [*zaken-networks, *service-defaults]
     build:
-      context: ./services/redis/6
+      context: ./services/mailpit/1-21
       dockerfile: Dockerfile
-    container_name: dockworks_redis_6
+    container_name: dockworks_mailpit_1-21
     ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    networks:
-      - dockworks-network
-    restart: unless-stopped
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.mailpit.rule=Host(`mailpit.ivoplas.dev`)"
+      - "traefik.http.services.mailpit.loadbalancer.server.port=8025"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8025/"]
       interval: 30s
       timeout: 10s
       retries: 3
+
+  forgejo_15:
+    build:
+      context: ./services/forgejo/15
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo_15
+    environment:
+      USER_UID: ${PUID:-501}
+      USER_GID: ${PGID:-20}
+      TZ: ${TZ:-Europe/Amsterdam}
+      FORGEJO____APP_NAME: "Dockworks Git"
+      FORGEJO__server__DOMAIN: forgejo.ivoplas.dev
+      FORGEJO__server__ROOT_URL: https://forgejo.ivoplas.dev
+      FORGEJO__server__HTTP_PORT: 3000
+      FORGEJO__server__SSH_DOMAIN: forgejo.ivoplas.dev
+      FORGEJO__server__SSH_PORT: 2222
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION: "false"
+      FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES: "127.0.0.0/8,::1/128"
+      FORGEJO__actions__ENABLED: "true"
+      # Skip the web installer; the admin user is made with `forgejo admin user create`.
+      FORGEJO__security__INSTALL_LOCK: "true"
+    ports:
+      - "127.0.0.1:2222:22"
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo:/data
+    networks:
+      - dockworks-network
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dockworks-network"
+      - "traefik.http.routers.forgejo.rule=Host(`forgejo.ivoplas.dev`)"
+      - "traefik.http.services.forgejo.loadbalancer.server.port=3000"
+
+  # Quick Tunnel (trycloudflare.com): Forgejo publiek voor Sharon, Afke en Bishoy.
+  # Geen Cloudflare-account; de URL verandert bij elke herstart:
+  #   docker logs dockworks_cloudflared 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com'
+  # Alleen Forgejo (niet zaken-*): rechtstreeks naar poort 3000, buiten Traefik om.
+  cloudflared:
+    image: cloudflare/cloudflared:2024.12.2
+    container_name: dockworks_cloudflared
+    # http2 (TCP 443) in plaats van QUIC (UDP): QUIC valt weg op o.a. een telefoon-hotspot
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://dockworks_forgejo_15:3000"]
+    depends_on:
+      - forgejo_15
+    networks:
+      - dockworks-network
+    restart: unless-stopped
+
+  forgejo-runner_12:
+    <<: *service-defaults
+    build:
+      context: ./services/forgejo-runner/12
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo-runner_12
+    # root: needs the Docker socket to start job containers
+    user: "0:0"
+    command: ["/usr/local/bin/start-runner"]
+    depends_on:
+      - forgejo_15
+      - traefik_3-8
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo-runner:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - forgejo-runner-ca:/ca
+      - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
+    restart: unless-stopped
+
+  # Updates the Zaken OTAP stacks (zaken-config pipelines, runs-on: zaken-host).
+  # Same paths as on the Mac, so docker compose in a job resolves the
+  # checkouts' bind mounts exactly as when run by hand.
+  forgejo-runner-zaken_12:
+    <<: *service-defaults
+    build:
+      context: ./services/forgejo-runner-zaken/12
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo-runner-zaken_12
+    # root: needs the Docker socket
+    user: "0:0"
+    command: ["/usr/local/bin/start-runner"]
+    environment:
+      HOME: "${HOME}"
+    depends_on:
+      - forgejo_15
+      - traefik_3-8
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo-runner-zaken:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "${HOME}/Projects/IvoPlas/Zaken:${HOME}/Projects/IvoPlas/Zaken"
+      - "${HOME}/Library/Application Support/mkcert:${HOME}/Library/Application Support/mkcert:ro"
+    restart: unless-stopped
+
+  # Scale-to-zero for the Zaken stacks (acc, prd, story environments): a stack
+  # sleeps (containers stopped, data kept) and starts on the first request
+  # through Traefik (plugin sablier, waiting page) or on an API call from regie
+  # or a pipeline. Containers labelled sablier.enable=true + sablier.group=zaken-<env>
+  # (Zaken .dockworks/apply.sh) stop after the session expires.
+  #
+  #   browser ──► Traefik ──middleware sablier──► sablier:10000 ──docker start──► zaken-<env>
+  #   regie/pipeline: GET http://sablier:10000/api/strategies/blocking?group=zaken-<env>&session_duration=1h
+  sablier:
+    <<: *service-defaults
+    image: sablierapp/sablier:1.22.0
+    container_name: dockworks_sablier
+    command:
+      - "start"
+      - "--provider.name=docker"
+      # 30 minutes without requests, then the stack sleeps
+      - "--sessions.default-duration=30m"
+      - "--sessions.expiration-interval=1m"
+      # Never stop stacks merely because Sablier (re)started; stacks started by a
+      # pipeline or story.sh get a default session, so they still go to sleep
+      - "--provider.auto-stop-on-startup=false"
+      - "--provider.auto-warm-externally-started=true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
+  # Same host runner for ivoplas/regie only (own registration, label zaken-host):
+  # starts and removes the story stacks (regie tools/story.sh). Only ivoplas can
+  # push to regie; agents never do, so no agent code runs here.
+  forgejo-runner-regie_12:
+    <<: *service-defaults
+    build:
+      context: ./services/forgejo-runner-zaken/12
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo-runner-regie_12
+    user: "0:0"
+    command: ["/usr/local/bin/start-runner"]
+    environment:
+      HOME: "${HOME}"
+      RUNNER_NAME: regie-host
+    depends_on:
+      - forgejo_15
+      - traefik_3-8
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo-runner-regie:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "${HOME}/Projects/IvoPlas/Zaken:${HOME}/Projects/IvoPlas/Zaken"
+      - "${HOME}/Library/Application Support/mkcert:${HOME}/Library/Application Support/mkcert:ro"
+    restart: unless-stopped
+
+  sonarr:
+    <<: *service-defaults
+    build:
+      context: ./services/sonarr
+      dockerfile: Dockerfile
+    container_name: dockworks_sonarr
+    environment:
+      <<: *media-environment
+    volumes:
+      - ${CONFIG_PATH:-./config}/sonarr:/config
+      - ${MEDIA_PATH:-./data}:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.sonarr.loadbalancer.server.port=8989"
+
+  radarr:
+    <<: *service-defaults
+    build:
+      context: ./services/radarr
+      dockerfile: Dockerfile
+    container_name: dockworks_radarr
+    environment:
+      <<: *media-environment
+    volumes:
+      - ${CONFIG_PATH:-./config}/radarr:/config
+      - ${MEDIA_PATH:-./data}:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.radarr.rule=Host(`radarr.ivoplas.dev`)"
+      - "traefik.http.services.radarr.loadbalancer.server.port=7878"
 
 networks:
   dockworks-network:
     driver: bridge
     name: dockworks-network
+  zaken-dev:
+    name: zaken-dev
+  zaken-acc:
+    name: zaken-acc
+  zaken-prd:
+    name: zaken-prd
 
 volumes:
   mysql_data:
@@ -164,4 +409,7 @@ volumes:
     driver: local
   redis_data:
     driver: local
-
+  rustfs_data:
+    driver: local
+  forgejo-runner-ca:
+    name: forgejo-runner-ca
