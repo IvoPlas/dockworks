@@ -1,0 +1,12 @@
+# Old Zaken hostname: zaken.ivoplas.dev -> production (zaken-prd).
+http:
+  routers:
+    zaken-oud:
+      rule: "Host(`zaken.ivoplas.dev`)"
+      middlewares: [zaken-naar-prd]
+      service: noop@internal
+  middlewares:
+    zaken-naar-prd:
+      redirectRegex:
+        regex: "^https?://zaken\\.ivoplas\\.dev/(.*)"
+        replacement: "https://zaken-prd.ivoplas.dev/${1}"
