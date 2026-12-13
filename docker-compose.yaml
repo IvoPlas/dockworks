@@ -330,6 +330,13 @@ services:
       # pipeline or story.sh get a default session, so they still go to sleep
       - "--provider.auto-stop-on-startup=false"
       - "--provider.auto-warm-externally-started=true"
+      # Sablier follows compose depends_on and refuses to start a service whose
+      # dependency exited non-zero ("error state"). Asleep, statsd/clamav/perl-api
+      # exit 137/143, so every wake failed first; certs-init (one-shot, exit 0) was
+      # sometimes never seen as completed (10 min waiting page). With this flag an
+      # exited one-shot counts as completed, and an exited unless-stopped service
+      # (apply.sh gives every Zaken service that policy) as stopped, not broken.
+      - "--provider.docker.honor-restart-policy=true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
