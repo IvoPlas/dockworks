@@ -1,0 +1,18 @@
+# Forgejo runner for jobs that change the Zaken stacks on this machine.
+#   runs-on: zaken-host  -> runs in this container: host Docker + /Users/.../Zaken
+log:
+  level: info
+runner:
+  file: /data/.runner
+  # One at a time: two updates of the same stack must never overlap
+  capacity: 1
+  # A new Zaken version rebuilds perl-api and friends
+  timeout: 3h
+  labels:
+    - "zaken-host:host"
+  envs:
+    SSL_CERT_FILE: /etc/ssl/dockworks-bundle.crt
+    GIT_SSL_CAINFO: /etc/ssl/dockworks-bundle.crt
+    # Same HOME as on the Mac: the Zaken override mounts ${HOME}/Library/…/mkcert
+    HOME: /Users/ivoplas
+    USER: ivoplas

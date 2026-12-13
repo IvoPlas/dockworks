@@ -1,0 +1,6 @@
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/ivoplas.dev.pem
+        keyFile: /certs/ivoplas.dev-key.pem
