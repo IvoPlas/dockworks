@@ -250,15 +250,18 @@ services:
       - "traefik.http.routers.forgejo.rule=Host(`forgejo.ivoplas.dev`)"
       - "traefik.http.services.forgejo.loadbalancer.server.port=3000"
 
-  # Quick Tunnel (trycloudflare.com): Forgejo publiek voor Sharon, Afke en Bishoy.
-  # Geen Cloudflare-account; de URL verandert bij elke herstart:
-  #   docker logs dockworks_cloudflared 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com'
+  # Vaste tunnel: Forgejo publiek op https://git.ivoplas.com voor Sharon, Afke en Bishoy.
+  # Tunnel "forgejo" in Cloudflare Zero Trust; daar staat ook de hostname:
+  #   git.ivoplas.com -> http://dockworks_forgejo_15:3000
   # Alleen Forgejo (niet zaken-*): rechtstreeks naar poort 3000, buiten Traefik om.
+  # Token in .env (CLOUDFLARE_TUNNEL_TOKEN), nooit in deze repo: die is openbaar.
   cloudflared:
     image: cloudflare/cloudflared:2024.12.2
     container_name: dockworks_cloudflared
     # http2 (TCP 443) in plaats van QUIC (UDP): QUIC valt weg op o.a. een telefoon-hotspot
-    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://dockworks_forgejo_15:3000"]
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - forgejo_15
     networks:
