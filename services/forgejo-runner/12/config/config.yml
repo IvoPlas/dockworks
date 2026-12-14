@@ -3,7 +3,9 @@ log:
   level: info
 runner:
   file: /data/.runner
-  capacity: 2
+  # 4: lange jobs (agents, Robot, e2e: tot een uur) mogen de korte niet blokkeren. Met 2
+  # stond de tik van regie (elke 2 minuten) stil zolang een agent en Robot liepen (14-12-2026).
+  capacity: 4
   timeout: 1h
   # runs-on: docker  -> job container from this image
   labels:
