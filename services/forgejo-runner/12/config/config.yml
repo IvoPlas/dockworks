@@ -6,7 +6,7 @@ runner:
   # 4: lange jobs (agents, Robot, e2e) mogen de korte niet blokkeren. Met 2
   # stond de tik van regie (elke 2 minuten) stil zolang een agent en Robot liepen (14-12-2026).
   capacity: 4
-  # Langste duur van één job. Robot (147 tests) duurt al ~57 min; slaapt de Mac even, dan
+  # Langste duur van één job. Robot (147 tests) duurt ~40 min; slaapt de Mac even, dan
   # bevriest Docker en liep de job tegen 1h aan (15-12-2026). Agents vangt regie zelf af.
   timeout: 3h
   # Stop (recreate, update): finish running jobs first, accept no new ones
