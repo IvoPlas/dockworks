@@ -274,6 +274,8 @@ services:
     # root: needs the Docker socket to start job containers
     user: "0:0"
     command: ["/usr/local/bin/start-runner"]
+    # Room for shutdown_timeout (config.yml): running jobs finish on stop
+    stop_grace_period: 65m
     depends_on:
       - forgejo_15
       - traefik_3-8
@@ -323,8 +325,10 @@ services:
     command:
       - "start"
       - "--provider.name=docker"
-      # 30 minutes without requests, then the stack sleeps
-      - "--sessions.default-duration=30m"
+      # 5 minutes without requests, then the stack sleeps (the Zaken middleware sets
+      # the same per stack). Jobs wake a stack for longer through the API and put it
+      # back to sleep when done; 30 minutes kept idle stacks awake too long.
+      - "--sessions.default-duration=5m"
       - "--sessions.expiration-interval=1m"
       # Never stop stacks merely because Sablier (re)started; stacks started by a
       # pipeline or story.sh get a default session, so they still go to sleep
