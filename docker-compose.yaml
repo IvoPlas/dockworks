@@ -232,6 +232,9 @@ services:
       FORGEJO__database__DB_TYPE: sqlite3
       FORGEJO__service__DISABLE_REGISTRATION: "true"
       FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      # Bijlagen: de standaardlijst van Forgejo plus Visio (.vsdx/.vsd), draw.io en BPMN,
+      # zodat procesplaten bij issues kunnen
+      FORGEJO__attachment__ALLOWED_TYPES: ".avif,.cpuprofile,.csv,.dmp,.docx,.fodg,.fodp,.fods,.fodt,.gif,.gz,.jpeg,.jpg,.json,.jsonc,.log,.md,.mov,.mp4,.odf,.odg,.odp,.ods,.odt,.patch,.pdf,.png,.pptx,.svg,.tgz,.txt,.webm,.webp,.xls,.xlsx,.zip,.vsdx,.vsd,.vsdm,.vssx,.vstx,.drawio,.bpmn"
       FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION: "false"
       FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES: "127.0.0.0/8,::1/128"
       FORGEJO__actions__ENABLED: "true"
