@@ -1,6 +1,7 @@
 {{/*
-  Live issuepagina: Forgejo ververst reacties niet zelf. Op een issue kijkt dit script elke 2 s (alleen
-  als het tabblad zichtbaar is) of er een reactie bij kwam, via de API met de sessie van wie kijkt.
+  Live issuepagina: Forgejo ververst reacties niet zelf. Op een issue vraagt dit script elke 2 s (alleen als
+  het tabblad zichtbaar is) dezelfde pagina op met de sessie van wie kijkt, en vergelijkt de reacties.
+  De API kan dat niet: die weigert de sessie (403), alleen tokens tellen daar.
     nieuwe reactie, niet aan het typen ──▶ pagina opnieuw, naar die reactie
     nieuwe reactie, wel aan het typen  ──▶ balk "Nieuwe reactie van … · tonen" (je tekst blijft staan)
     po-bot zette 👀 en antwoordde nog niet ──▶ "po-bot denkt na…" onderaan
@@ -8,12 +9,22 @@
 */}}
 <script>
 (() => {
-  const m = location.pathname.match(/^\/([^/]+)\/([^/]+)\/issues\/(\d+)\/?$/);
-  if (!m) return;
-  const basis = ((window.config && window.config.appSubUrl) || '') + '/api/v1/repos/' + m[1] + '/' + m[2];
-  const issue = basis + '/issues/' + m[3];
+  if (!/^\/[^/]+\/[^/]+\/issues\/\d+\/?$/.test(location.pathname)) return;
   const ELKE = 2000, BOT = 'po-bot';
-  let aantal = null, bezig = false;
+  let bezig = false;
+
+  // Reacties uit een document: [{id, wie, oogjes}] (oogjes: po-bot reageerde met 👀)
+  // Wie: de login uit de link van de auteur (de tekst is de weergavenaam). 👀: knop data-reaction-content="eyes"
+  // in het reactieblok, met po-bot in de titel (de eerste gebruikers die zo reageerden)
+  const reacties = (doc) => [...doc.querySelectorAll('.timeline-item.comment[id^="issuecomment-"]')].map(el => {
+    const a = el.querySelector('a.author');
+    const wie = a ? ((a.getAttribute('href') || '').split('/').pop() || a.textContent.trim()) : '';
+    const oog = el.querySelector('.segment.reactions [data-reaction-content="eyes"]');
+    return {id: +el.id.split('-')[1], wie, oogjes: !!oog && (oog.getAttribute('title') || '').includes(BOT)};
+  });
+  const typt = () => [...document.querySelectorAll('textarea')]
+    .some(t => t.offsetParent !== null && t.value.trim() !== '');
+  const naar = (id) => { location.hash = 'issuecomment-' + id; location.reload(); };
 
   const balk = (tekst, klik) => {
     let b = document.getElementById('live-balk');
@@ -29,50 +40,44 @@
     b.style.display = tekst ? 'block' : 'none';
     b.onclick = klik || null;
   };
-  const typt = () => [...document.querySelectorAll('textarea')].some(t => t.value.trim() !== '');
-  const get = (url) => fetch(url, {credentials: 'same-origin', headers: {Accept: 'application/json'}})
-    .then(r => r.ok ? r.json() : Promise.reject(r.status));
-  const naar = (id) => { location.hash = 'issuecomment-' + id; location.reload(); };
+  const denkt = (ja) => {
+    let d = document.getElementById('live-denkt');
+    if (!d) {
+      d = document.createElement('div');
+      d.id = 'live-denkt';
+      d.textContent = BOT + ' denkt na…';
+      d.style.cssText = 'margin:12px 0;padding:8px 12px;border-radius:6px;background:var(--color-secondary-bg);' +
+        'color:var(--color-text-light);font-style:italic;display:none';
+      const form = document.querySelector('#comment-form, .comment-form');
+      (form && form.parentNode ? form.parentNode : document.body).insertBefore(d, form || null);
+    }
+    d.style.display = ja ? 'block' : 'none';
+  };
+
+  const bekend = new Set(reacties(document).map(c => c.id));
 
   async function kijk() {
     if (bezig || document.hidden) return;
     bezig = true;
     try {
-      const i = await get(issue);
-      if (aantal === null) aantal = i.comments;
-      if (i.comments > aantal) {
-        const cs = await get(issue + '/comments?limit=50&page=' + Math.max(1, Math.ceil(i.comments / 50)));
-        const laatste = cs[cs.length - 1];
-        const wie = laatste ? laatste.user.login : '';
-        aantal = i.comments;
-        if (typt()) balk('Nieuwe reactie van ' + wie + ' · tonen', () => naar(laatste.id));
+      const r = await fetch(location.pathname, {credentials: 'same-origin', cache: 'no-store'});
+      if (!r.ok) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const cs = reacties(doc);
+      if (!cs.length) return;   // geen issuepagina terug (bv. uitgelogd)
+      const nieuw = cs.filter(c => !bekend.has(c.id));
+      if (nieuw.length) {
+        const laatste = nieuw[nieuw.length - 1];
+        nieuw.forEach(c => bekend.add(c.id));
+        if (typt()) balk('Nieuwe reactie van ' + laatste.wie + ' · tonen', () => naar(laatste.id));
         else return naar(laatste.id);
       }
-      await denkt(i.comments);
-    } catch (e) { /* even geen verbinding of geen rechten: volgende ronde opnieuw */ }
+      // Laatste reactie van een mens met 👀 van po-bot, en daarna nog geen reactie van po-bot
+      const mensen = cs.filter(c => c.wie && c.wie !== BOT && !/-bot$/.test(c.wie));
+      const m = mensen[mensen.length - 1];
+      denkt(!!m && m.oogjes && !cs.some(c => c.id > m.id && c.wie === BOT));
+    } catch (e) { /* even geen verbinding: volgende ronde opnieuw */ }
     finally { bezig = false; }
-  }
-
-  // po-bot zet 👀 op wat hij oppakt; staat er na de laatste reactie van een mens nog geen reactie van hem
-  async function denkt(n) {
-    const cs = n ? await get(issue + '/comments?limit=50&page=' + Math.ceil(n / 50)) : [];
-    const mens = [...cs].reverse().find(c => !/-bot$/.test(c.user.login) && c.user.login !== BOT);
-    let ja = false;
-    if (mens && !cs.some(c => c.id > mens.id && c.user.login === BOT)) {
-      const rs = await get(basis + '/issues/comments/' + mens.id + '/reactions').catch(() => []);
-      ja = (rs || []).some(r => r.content === 'eyes' && r.user && r.user.login === BOT);
-    }
-    let d = document.getElementById('live-denkt');
-    if (!d) {
-      d = document.createElement('div');
-      d.id = 'live-denkt';
-      d.style.cssText = 'margin:12px 0;padding:8px 12px;border-radius:6px;background:var(--color-secondary-bg);' +
-        'color:var(--color-text-light);font-style:italic;display:none';
-      const tijdlijn = document.querySelector('.timeline, #issue-timeline') || document.body;
-      tijdlijn.appendChild(d);
-    }
-    d.textContent = BOT + ' denkt na…';
-    d.style.display = ja ? 'block' : 'none';
   }
 
   setInterval(kijk, ELKE);
