@@ -1,0 +1,82 @@
+{{/*
+  Live issuepagina: Forgejo ververst reacties niet zelf. Op een issue kijkt dit script elke 2 s (alleen
+  als het tabblad zichtbaar is) of er een reactie bij kwam, via de API met de sessie van wie kijkt.
+    nieuwe reactie, niet aan het typen ──▶ pagina opnieuw, naar die reactie
+    nieuwe reactie, wel aan het typen  ──▶ balk "Nieuwe reactie van … · tonen" (je tekst blijft staan)
+    po-bot zette 👀 en antwoordde nog niet ──▶ "po-bot denkt na…" onderaan
+  Gekoppeld in docker-compose.yaml (forgejo_15); weghalen = de regel daar weg en Forgejo herstarten.
+*/}}
+<script>
+(() => {
+  const m = location.pathname.match(/^\/([^/]+)\/([^/]+)\/issues\/(\d+)\/?$/);
+  if (!m) return;
+  const basis = ((window.config && window.config.appSubUrl) || '') + '/api/v1/repos/' + m[1] + '/' + m[2];
+  const issue = basis + '/issues/' + m[3];
+  const ELKE = 2000, BOT = 'po-bot';
+  let aantal = null, bezig = false;
+
+  const balk = (tekst, klik) => {
+    let b = document.getElementById('live-balk');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'live-balk';
+      b.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;' +
+        'padding:8px 14px;border-radius:8px;background:var(--color-primary);color:var(--color-primary-contrast);' +
+        'box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:14px;cursor:pointer;display:none';
+      document.body.appendChild(b);
+    }
+    b.textContent = tekst || '';
+    b.style.display = tekst ? 'block' : 'none';
+    b.onclick = klik || null;
+  };
+  const typt = () => [...document.querySelectorAll('textarea')].some(t => t.value.trim() !== '');
+  const get = (url) => fetch(url, {credentials: 'same-origin', headers: {Accept: 'application/json'}})
+    .then(r => r.ok ? r.json() : Promise.reject(r.status));
+  const naar = (id) => { location.hash = 'issuecomment-' + id; location.reload(); };
+
+  async function kijk() {
+    if (bezig || document.hidden) return;
+    bezig = true;
+    try {
+      const i = await get(issue);
+      if (aantal === null) aantal = i.comments;
+      if (i.comments > aantal) {
+        const cs = await get(issue + '/comments?limit=50&page=' + Math.max(1, Math.ceil(i.comments / 50)));
+        const laatste = cs[cs.length - 1];
+        const wie = laatste ? laatste.user.login : '';
+        aantal = i.comments;
+        if (typt()) balk('Nieuwe reactie van ' + wie + ' · tonen', () => naar(laatste.id));
+        else return naar(laatste.id);
+      }
+      await denkt(i.comments);
+    } catch (e) { /* even geen verbinding of geen rechten: volgende ronde opnieuw */ }
+    finally { bezig = false; }
+  }
+
+  // po-bot zet 👀 op wat hij oppakt; staat er na de laatste reactie van een mens nog geen reactie van hem
+  async function denkt(n) {
+    const cs = n ? await get(issue + '/comments?limit=50&page=' + Math.ceil(n / 50)) : [];
+    const mens = [...cs].reverse().find(c => !/-bot$/.test(c.user.login) && c.user.login !== BOT);
+    let ja = false;
+    if (mens && !cs.some(c => c.id > mens.id && c.user.login === BOT)) {
+      const rs = await get(basis + '/issues/comments/' + mens.id + '/reactions').catch(() => []);
+      ja = (rs || []).some(r => r.content === 'eyes' && r.user && r.user.login === BOT);
+    }
+    let d = document.getElementById('live-denkt');
+    if (!d) {
+      d = document.createElement('div');
+      d.id = 'live-denkt';
+      d.style.cssText = 'margin:12px 0;padding:8px 12px;border-radius:6px;background:var(--color-secondary-bg);' +
+        'color:var(--color-text-light);font-style:italic;display:none';
+      const tijdlijn = document.querySelector('.timeline, #issue-timeline') || document.body;
+      tijdlijn.appendChild(d);
+    }
+    d.textContent = BOT + ' denkt na…';
+    d.style.display = ja ? 'block' : 'none';
+  }
+
+  setInterval(kijk, ELKE);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) kijk(); });
+  kijk();
+})();
+</script>
