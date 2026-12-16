@@ -281,7 +281,7 @@ services:
     user: "0:0"
     command: ["/usr/local/bin/start-runner"]
     # Room for shutdown_timeout (config.yml): running jobs finish on stop
-    stop_grace_period: 65m
+    stop_grace_period: 125m
     depends_on:
       - forgejo_15
       - traefik_3-8
