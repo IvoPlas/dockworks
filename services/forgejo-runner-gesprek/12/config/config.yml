@@ -1,0 +1,32 @@
+# Forgejo runner for short conversation jobs only (runs-on: gesprek):
+# zaken-config po-gesprek.yml (passes a comment on) and regie po-gesprek.yml (PO answers).
+# Own capacity, so the PO answers within ±1 minute, also while agents, Robot and e2e
+# fill the 4 slots of runs-on: docker (22-12-2026: Afke waited on #105).
+#
+#   comment ─▶ zaken-config po-gesprek ─dispatch─▶ regie po-gesprek ─▶ answer
+#              └─────────── both runs-on: gesprek (this runner) ──────────┘
+log:
+  level: info
+runner:
+  file: /data/.runner
+  # 3: a pass-on and two PO answers (different issues) at the same time
+  capacity: 3
+  # A PO answer takes minutes; regie po-gesprek.yml stops itself after 20
+  timeout: 30m
+  shutdown_timeout: 30m
+  labels:
+    - "gesprek:docker://node:22-bookworm"
+  # Same as forgejo-runner: trust *.ivoplas.dev (mkcert) in every job
+  envs:
+    NODE_EXTRA_CA_CERTS: /dockworks-ca/ca-bundle.crt
+    SSL_CERT_FILE: /dockworks-ca/ca-bundle.crt
+    GIT_SSL_CAINFO: /dockworks-ca/ca-bundle.crt
+    REQUESTS_CA_BUNDLE: /dockworks-ca/ca-bundle.crt
+container:
+  network: dockworks-network
+  options: "-v forgejo-runner-ca:/dockworks-ca:ro"
+  valid_volumes:
+    - forgejo-runner-ca
+  # Jobs get no access to the host's Docker
+  docker_host: "-"
+  force_pull: false
