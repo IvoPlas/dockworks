@@ -289,6 +289,28 @@ services:
       - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
     restart: unless-stopped
 
+  # Same as forgejo-runner, only for runs-on: gesprek (po-gesprek in zaken-config and
+  # regie), so a PO answer never waits for agents, Robot or e2e on runs-on: docker.
+  # Registered for owner ivoplas only (forgejo-cli actions register --scope ivoplas).
+  forgejo-runner-gesprek_12:
+    <<: *service-defaults
+    build:
+      context: ./services/forgejo-runner-gesprek/12
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo-runner-gesprek_12
+    user: "0:0"
+    command: ["/usr/local/bin/start-runner"]
+    stop_grace_period: 35m
+    depends_on:
+      - forgejo_15
+      - traefik_3-8
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo-runner-gesprek:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - forgejo-runner-ca:/ca
+      - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
+    restart: unless-stopped
+
   # Updates the Zaken OTAP stacks (zaken-config pipelines, runs-on: zaken-host).
   # Same paths as on the Mac, so docker compose in a job resolves the
   # checkouts' bind mounts exactly as when run by hand.
