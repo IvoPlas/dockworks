@@ -219,6 +219,8 @@ services:
       context: ./services/forgejo/15
       dockerfile: Dockerfile
     container_name: dockworks_forgejo_15
+    depends_on:
+      - mysql_8
     environment:
       USER_UID: ${PUID:-501}
       USER_GID: ${PGID:-20}
@@ -229,7 +231,14 @@ services:
       FORGEJO__server__HTTP_PORT: 3000
       FORGEJO__server__SSH_DOMAIN: forgejo.ivoplas.dev
       FORGEJO__server__SSH_PORT: 2222
-      FORGEJO__database__DB_TYPE: sqlite3
+      # MySQL sinds 28-12-2026 (was SQLite: één schrijver tegelijk, 600 MB, traag onder de regie-tik).
+      # Wachtwoord alleen in config/forgejo/gitea/conf/app.ini (PASSWD), niet hier: deze repo is openbaar.
+      FORGEJO__database__DB_TYPE: mysql
+      FORGEJO__database__HOST: dockworks_mysql_8:3306
+      FORGEJO__database__NAME: forgejo
+      FORGEJO__database__USER: forgejo
+      # Logs van Actions na 5 dagen weg; de runs zelf na 7 dagen (services/forgejo/15/opruimen-runs.sql)
+      FORGEJO__actions__LOG_RETENTION_DAYS: 5
       FORGEJO__service__DISABLE_REGISTRATION: "true"
       FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
       # Bijlagen: de standaardlijst van Forgejo plus Visio (.vsdx/.vsd), draw.io en BPMN,
