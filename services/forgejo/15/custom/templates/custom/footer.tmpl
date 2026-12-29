@@ -1,0 +1,87 @@
+{{/*
+  Live issuepagina: Forgejo ververst reacties niet zelf. Op een issue vraagt dit script elke 2 s (alleen als
+  het tabblad zichtbaar is) dezelfde pagina op met de sessie van wie kijkt, en vergelijkt de reacties.
+  De API kan dat niet: die weigert de sessie (403), alleen tokens tellen daar.
+    nieuwe reactie, niet aan het typen ──▶ pagina opnieuw, naar die reactie
+    nieuwe reactie, wel aan het typen  ──▶ balk "Nieuwe reactie van … · tonen" (je tekst blijft staan)
+    po-bot zette 👀 en antwoordde nog niet ──▶ "po-bot denkt na…" onderaan
+  Gekoppeld in docker-compose.yaml (forgejo_15); weghalen = de regel daar weg en Forgejo herstarten.
+*/}}
+<script>
+(() => {
+  if (!/^\/[^/]+\/[^/]+\/issues\/\d+\/?$/.test(location.pathname)) return;
+  const ELKE = 2000, BOT = 'po-bot';
+  let bezig = false;
+
+  // Reacties uit een document: [{id, wie, oogjes}] (oogjes: po-bot reageerde met 👀)
+  // Wie: de login uit de link van de auteur (de tekst is de weergavenaam). 👀: knop data-reaction-content="eyes"
+  // in het reactieblok, met po-bot in de titel (de eerste gebruikers die zo reageerden)
+  const reacties = (doc) => [...doc.querySelectorAll('.timeline-item.comment[id^="issuecomment-"]')].map(el => {
+    const a = el.querySelector('a.author');
+    const wie = a ? ((a.getAttribute('href') || '').split('/').pop() || a.textContent.trim()) : '';
+    const oog = el.querySelector('.segment.reactions [data-reaction-content="eyes"]');
+    return {id: +el.id.split('-')[1], wie, oogjes: !!oog && (oog.getAttribute('title') || '').includes(BOT)};
+  });
+  const typt = () => [...document.querySelectorAll('textarea')]
+    .some(t => t.offsetParent !== null && t.value.trim() !== '');
+  const naar = (id) => { location.hash = 'issuecomment-' + id; location.reload(); };
+
+  const balk = (tekst, klik) => {
+    let b = document.getElementById('live-balk');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'live-balk';
+      b.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;' +
+        'padding:8px 14px;border-radius:8px;background:var(--color-primary);color:var(--color-primary-contrast);' +
+        'box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:14px;cursor:pointer;display:none';
+      document.body.appendChild(b);
+    }
+    b.textContent = tekst || '';
+    b.style.display = tekst ? 'block' : 'none';
+    b.onclick = klik || null;
+  };
+  const denkt = (ja) => {
+    let d = document.getElementById('live-denkt');
+    if (!d) {
+      d = document.createElement('div');
+      d.id = 'live-denkt';
+      d.textContent = BOT + ' denkt na…';
+      d.style.cssText = 'margin:12px 0;padding:8px 12px;border-radius:6px;background:var(--color-secondary-bg);' +
+        'color:var(--color-text-light);font-style:italic;display:none';
+      const form = document.querySelector('#comment-form, .comment-form');
+      (form && form.parentNode ? form.parentNode : document.body).insertBefore(d, form || null);
+    }
+    d.style.display = ja ? 'block' : 'none';
+  };
+
+  const bekend = new Set(reacties(document).map(c => c.id));
+
+  async function kijk() {
+    if (bezig || document.hidden) return;
+    bezig = true;
+    try {
+      const r = await fetch(location.pathname, {credentials: 'same-origin', cache: 'no-store'});
+      if (!r.ok) return;
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const cs = reacties(doc);
+      if (!cs.length) return;   // geen issuepagina terug (bv. uitgelogd)
+      const nieuw = cs.filter(c => !bekend.has(c.id));
+      if (nieuw.length) {
+        const laatste = nieuw[nieuw.length - 1];
+        nieuw.forEach(c => bekend.add(c.id));
+        if (typt()) balk('Nieuwe reactie van ' + laatste.wie + ' · tonen', () => naar(laatste.id));
+        else return naar(laatste.id);
+      }
+      // Laatste reactie van een mens met 👀 van po-bot, en daarna nog geen reactie van po-bot
+      const mensen = cs.filter(c => c.wie && c.wie !== BOT && !/-bot$/.test(c.wie));
+      const m = mensen[mensen.length - 1];
+      denkt(!!m && m.oogjes && !cs.some(c => c.id > m.id && c.wie === BOT));
+    } catch (e) { /* even geen verbinding: volgende ronde opnieuw */ }
+    finally { bezig = false; }
+  }
+
+  setInterval(kijk, ELKE);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) kijk(); });
+  kijk();
+})();
+</script>

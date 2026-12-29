@@ -6,9 +6,11 @@ runner:
   # 4: lange jobs (agents, Robot, e2e: tot een uur) mogen de korte niet blokkeren. Met 2
   # stond de tik van regie (elke 2 minuten) stil zolang een agent en Robot liepen (14-12-2026).
   capacity: 4
-  timeout: 1h
+  # 2h: de volledige Robot-run duurt ±45 min alleen, maar ruim een uur als er twee tegelijk lopen
+  # (16-12-2026: acc afgebroken na 1h met nog 98 van de 168 tests te gaan)
+  timeout: 2h
   # Stop (recreate, update): finish running jobs first, accept no new ones
-  shutdown_timeout: 1h
+  shutdown_timeout: 2h
   # runs-on: docker  -> job container from this image
   labels:
     - "docker:docker://node:22-bookworm"

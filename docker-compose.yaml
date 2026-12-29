@@ -214,6 +214,8 @@ services:
       context: ./services/forgejo/15
       dockerfile: Dockerfile
     container_name: dockworks_forgejo_15
+    depends_on:
+      - mysql_8
     environment:
       USER_UID: ${PUID:-501}
       USER_GID: ${PGID:-20}
@@ -224,7 +226,14 @@ services:
       FORGEJO__server__HTTP_PORT: 3000
       FORGEJO__server__SSH_DOMAIN: forgejo.ivoplas.dev
       FORGEJO__server__SSH_PORT: 2222
-      FORGEJO__database__DB_TYPE: sqlite3
+      # MySQL sinds 28-12-2026 (was SQLite: één schrijver tegelijk, 600 MB, traag onder de regie-tik).
+      # Wachtwoord alleen in config/forgejo/gitea/conf/app.ini (PASSWD), niet hier: deze repo is openbaar.
+      FORGEJO__database__DB_TYPE: mysql
+      FORGEJO__database__HOST: dockworks_mysql_8:3306
+      FORGEJO__database__NAME: forgejo
+      FORGEJO__database__USER: forgejo
+      # Logs van Actions na 5 dagen weg; de runs zelf na 7 dagen (services/forgejo/15/opruimen-runs.sql)
+      FORGEJO__actions__LOG_RETENTION_DAYS: 5
       FORGEJO__service__DISABLE_REGISTRATION: "true"
       FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
       # Bijlagen: de standaardlijst van Forgejo plus Visio (.vsdx/.vsd), draw.io en BPMN,
@@ -239,6 +248,8 @@ services:
       - "127.0.0.1:2222:22"
     volumes:
       - ${CONFIG_PATH:-./config}/forgejo:/data
+      # Live issuepagina (nieuwe reacties zonder verversen, "po-bot denkt na…")
+      - ./services/forgejo/15/custom/templates/custom/footer.tmpl:/data/gitea/templates/custom/footer.tmpl:ro
     networks:
       - dockworks-network
     restart: unless-stopped
@@ -276,12 +287,34 @@ services:
     user: "0:0"
     command: ["/usr/local/bin/start-runner"]
     # Room for shutdown_timeout (config.yml): running jobs finish on stop
-    stop_grace_period: 65m
+    stop_grace_period: 125m
     depends_on:
       - forgejo_15
       - traefik_3-8
     volumes:
       - ${CONFIG_PATH:-./config}/forgejo-runner:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - forgejo-runner-ca:/ca
+      - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
+    restart: unless-stopped
+
+  # Same as forgejo-runner, only for runs-on: gesprek (po-gesprek in zaken-config and
+  # regie), so a PO answer never waits for agents, Robot or e2e on runs-on: docker.
+  # Registered for owner ivoplas only (forgejo-cli actions register --scope ivoplas).
+  forgejo-runner-gesprek_12:
+    <<: *service-defaults
+    build:
+      context: ./services/forgejo-runner-gesprek/12
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo-runner-gesprek_12
+    user: "0:0"
+    command: ["/usr/local/bin/start-runner"]
+    stop_grace_period: 35m
+    depends_on:
+      - forgejo_15
+      - traefik_3-8
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo-runner-gesprek:/data
       - /var/run/docker.sock:/var/run/docker.sock
       - forgejo-runner-ca:/ca
       - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
