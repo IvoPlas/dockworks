@@ -325,6 +325,27 @@ services:
       - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
     restart: unless-stopped
 
+  # Same as forgejo-runner, only for runs-on: nacht (regie avond.yml, the evening round):
+  # timeout 10h instead of 2h, capacity 1. Registered for owner ivoplas only.
+  forgejo-runner-nacht_12:
+    <<: *service-defaults
+    build:
+      context: ./services/forgejo-runner-nacht/12
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo-runner-nacht_12
+    user: "0:0"
+    command: ["/usr/local/bin/start-runner"]
+    stop_grace_period: 6m
+    depends_on:
+      - forgejo_15
+      - traefik_3-8
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo-runner-nacht:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - forgejo-runner-ca:/ca
+      - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
+    restart: unless-stopped
+
   # Updates the Zaken OTAP stacks (zaken-config pipelines, runs-on: zaken-host).
   # Same paths as on the Mac, so docker compose in a job resolves the
   # checkouts' bind mounts exactly as when run by hand.
