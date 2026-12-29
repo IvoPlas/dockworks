@@ -1,0 +1,30 @@
+# Forgejo runner for the evening round only (runs-on: nacht, regie avond.yml):
+# from 19:00 the test, security and privacy agents write the tests of the day on one stack,
+# then all tests run. Own runner with a long timeout, so the 2h limit of runs-on: docker
+# stays in place for daytime jobs (Ivo, 29-12-2026).
+#
+#   19:00 avond.yml ─▶ kop (docker) ─▶ omgeving (zaken-host) ─▶ ronde (nacht, ≤10h) ─▶ slapen
+runner:
+  file: /data/.runner
+  # 1: the round runs its agents one after another on one stack
+  capacity: 1
+  # A round: per story three agents of ±30-60 min, then the full Robot run (regie avond.yml: 570 min)
+  timeout: 10h
+  # Stop (recreate, update): do not wait for a round of hours; the next evening starts it again
+  shutdown_timeout: 5m
+  labels:
+    - "nacht:docker://node:22-bookworm"
+  # Same as forgejo-runner: trust *.ivoplas.dev (mkcert) in every job
+  envs:
+    NODE_EXTRA_CA_CERTS: /dockworks-ca/ca-bundle.crt
+    SSL_CERT_FILE: /dockworks-ca/ca-bundle.crt
+    GIT_SSL_CAINFO: /dockworks-ca/ca-bundle.crt
+    REQUESTS_CA_BUNDLE: /dockworks-ca/ca-bundle.crt
+container:
+  network: dockworks-network
+  options: "-v forgejo-runner-ca:/dockworks-ca:ro"
+  valid_volumes:
+    - forgejo-runner-ca
+  # Jobs get no access to the host's Docker
+  docker_host: "-"
+  force_pull: false
