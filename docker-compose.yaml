@@ -30,9 +30,15 @@ services:
           - zaken-prd.ivoplas.dev
           - rustfs.ivoplas.dev
           - forgejo.ivoplas.dev
+          - airflow-dev.ivoplas.dev
+          - carbone-dev.ivoplas.dev
       zaken-dev: {aliases: *ivoplas-aliases}
       zaken-acc: {aliases: *ivoplas-aliases}
       zaken-prd: {aliases: *ivoplas-aliases}
+      # Airflow and Carbone (projects Airflow/ and Carbone/, same pattern as Zaken):
+      # own network per environment; Airflow calls Zaken and Carbone through Traefik.
+      airflow-dev: {aliases: *ivoplas-aliases}
+      carbone-dev: {aliases: *ivoplas-aliases}
     command:
       - "--api.dashboard=true"
       - "--api.insecure=false"
@@ -191,7 +197,14 @@ services:
       retries: 5
 
   mailpit_1-21:
-    <<: [*zaken-networks, *service-defaults]
+    <<: *service-defaults
+    # Zaken environments plus Airflow (task e-mails)
+    networks:
+      - dockworks-network
+      - zaken-dev
+      - zaken-acc
+      - zaken-prd
+      - airflow-dev
     build:
       context: ./services/mailpit/1-21
       dockerfile: Dockerfile
@@ -432,6 +445,10 @@ networks:
     name: zaken-acc
   zaken-prd:
     name: zaken-prd
+  airflow-dev:
+    name: airflow-dev
+  carbone-dev:
+    name: carbone-dev
 
 volumes:
   mysql_data:
