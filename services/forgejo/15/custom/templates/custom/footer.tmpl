@@ -5,6 +5,8 @@
     nieuwe reactie, niet aan het typen ──▶ pagina opnieuw, naar die reactie
     nieuwe reactie, wel aan het typen  ──▶ balk "Nieuwe reactie van … · tonen" (je tekst blijft staan)
     po-bot zette 👀 en antwoordde nog niet ──▶ "po-bot denkt na…" onderaan
+    story in een wachtrij (stand van het werkverslag, regie) ──▶ "⏳ Wachten op een plek · nog 2 wachtenden
+      vóór je" onderaan, zolang de PO niet nadenkt
   Gekoppeld in docker-compose.yaml (forgejo_15); weghalen = de regel daar weg en Forgejo herstarten.
 */}}
 <script>
@@ -40,18 +42,29 @@
     b.style.display = tekst ? 'block' : 'none';
     b.onclick = klik || null;
   };
-  const denkt = (ja) => {
-    let d = document.getElementById('live-denkt');
+  // Regel boven het reactieveld, in de stijl van "po-bot denkt na…"; tekst leeg = verborgen
+  const regel = (id, tekst) => {
+    let d = document.getElementById(id);
     if (!d) {
       d = document.createElement('div');
-      d.id = 'live-denkt';
-      d.textContent = BOT + ' denkt na…';
+      d.id = id;
       d.style.cssText = 'margin:12px 0;padding:8px 12px;border-radius:6px;background:var(--color-secondary-bg);' +
         'color:var(--color-text-light);font-style:italic;display:none';
       const form = document.querySelector('#comment-form, .comment-form');
       (form && form.parentNode ? form.parentNode : document.body).insertBefore(d, form || null);
     }
-    d.style.display = ja ? 'block' : 'none';
+    d.textContent = tekst || '';
+    d.style.display = tekst ? 'block' : 'none';
+  };
+  const denkt = (ja) => regel('live-denkt', ja ? BOT + ' denkt na…' : '');
+
+  // Wachtrij uit de samenvatting van het werkverslag (regie): "Werkverslag (…) · stand: Wachten op een plek ·
+  // nog 2 wachtenden vóór je" ─▶ "⏳ Wachten op een plek · nog 2 wachtenden vóór je". Geen wachtrij: ''
+  const wachtrij = (doc) => {
+    const s = [...doc.querySelectorAll('summary')].map(x => x.textContent.trim())
+      .find(t => t.startsWith('Werkverslag'));
+    const m = s && s.match(/stand: (.* · (?:nog \d+ wachtenden? vóór je|jij bent de volgende))$/);
+    return m ? '⏳ ' + m[1] : '';
   };
 
   const bekend = new Set(reacties(document).map(c => c.id));
@@ -75,7 +88,9 @@
       // Laatste reactie van een mens met 👀 van po-bot, en daarna nog geen reactie van po-bot
       const mensen = cs.filter(c => c.wie && c.wie !== BOT && !/-bot$/.test(c.wie));
       const m = mensen[mensen.length - 1];
-      denkt(!!m && m.oogjes && !cs.some(c => c.id > m.id && c.wie === BOT));
+      const nadenken = !!m && m.oogjes && !cs.some(c => c.id > m.id && c.wie === BOT);
+      denkt(nadenken);
+      regel('live-wacht', nadenken ? '' : wachtrij(doc));
     } catch (e) { /* even geen verbinding: volgende ronde opnieuw */ }
     finally { bezig = false; }
   }
