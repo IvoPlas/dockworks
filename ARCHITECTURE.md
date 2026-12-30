@@ -17,11 +17,9 @@ dockworks/
 │   │       ├── config/
 │   │       ├── Dockerfile
 │   │       └── README.md
-│   ├── minio/
-│   │   └── 2024-10-13/
-│   │       ├── config/
-│   │       ├── Dockerfile
-│   │       └── README.md
+│   ├── rustfs/
+│   │   └── 1-0-7/
+│   │       └── Dockerfile
 │   ├── mailpit/
 │   │   └── 1-21/
 │   │       ├── config/
@@ -59,13 +57,12 @@ dockworks/
 - **Data Persistence**: mysql_data volume
 - **Base Image**: mysql:8
 
-### 3. MinIO 2024-10-13 (services/minio/2024-10-13)
-- **Purpose**: S3-compatible object storage
-- **Container**: dockworks_minio_2024-10-13
-- **Ports**: 9000 (API), 9001 (Console)
-- **Data Persistence**: minio_data volume
-- **Traefik Routes**: minio.localhost, minio-console.localhost
-- **Base Image**: minio/minio:RELEASE.2024-10-13T13-34-11Z
+### 3. RustFS 1.0.7 (services/rustfs/1-0-7)
+- **Purpose**: S3-compatible object storage (platform standard, see STANDARDS.md)
+- **Container**: dockworks_rustfs_1-0-7 (profile `rustfs`)
+- **Ports**: 9000 (S3 API), 9001 (Console)
+- **Data Persistence**: rustfs_data volume
+- **Traefik Routes**: rustfs.ivoplas.dev, rustfs-console.ivoplas.dev
 
 ### 4. Mailpit 1-21 (services/mailpit/1-21)
 - **Purpose**: Email testing tool
@@ -99,8 +96,8 @@ All services are connected to the `dockworks-network` bridge network, enabling:
 ## Traefik Integration
 
 Services with web interfaces are accessible through Traefik using the following domains:
-- **MinIO API**: http://minio.localhost
-- **MinIO Console**: http://minio-console.localhost
+- **RustFS S3 API**: https://rustfs.ivoplas.dev
+- **RustFS Console**: https://rustfs-console.ivoplas.dev
 - **Mailpit**: http://mailpit.localhost
 - **RabbitMQ Management**: http://rabbitmq.localhost
 - **Traefik Dashboard**: http://localhost:8080
@@ -109,7 +106,7 @@ Services with web interfaces are accessible through Traefik using the following 
 
 The following Docker volumes ensure data persistence across container restarts:
 - `mysql_data`: MySQL database files
-- `minio_data`: MinIO object storage
+- `rustfs_data`: RustFS object storage
 - `rabbitmq_data`: RabbitMQ messages and configuration
 - `redis_data`: Redis data
 
@@ -123,7 +120,7 @@ Note: Version numbers use hyphens instead of dots in directory names (e.g., `3-2
 Examples:
 - `services/traefik/3-2/`
 - `services/mysql/8/`
-- `services/minio/2024-10-13/`
+- `services/rustfs/1-0-7/`
 - `services/mailpit/1-21/`
 - `services/rabbitmq/3/`
 - `services/redis/6/`
@@ -132,7 +129,7 @@ Examples:
 Pattern: `{{service-name}}_{{service-version}}`
 - `traefik_3-2`
 - `mysql_8`
-- `minio_2024-10-13`
+- `rustfs_1-0-7`
 - `mailpit_1-21`
 - `rabbitmq_3`
 - `redis_6`
@@ -141,7 +138,7 @@ Pattern: `{{service-name}}_{{service-version}}`
 Pattern: `dockworks_{{service-name}}_{{service-version}}`
 - `dockworks_traefik_3-2`
 - `dockworks_mysql_8`
-- `dockworks_minio_2024-10-13`
+- `dockworks_rustfs_1-0-7`
 - `dockworks_mailpit_1-21`
 - `dockworks_rabbitmq_3`
 - `dockworks_redis_6`
@@ -151,7 +148,6 @@ Pattern: `dockworks_{{service-name}}_{{service-version}}`
 Each service has a `config/` directory where service-specific configuration files can be placed:
 - `services/traefik/3-2/config/` - Traefik configuration files
 - `services/mysql/8/config/` - MySQL configuration (my.cnf)
-- `services/minio/2024-10-13/config/` - MinIO configuration
 - `services/mailpit/1-21/config/` - Mailpit configuration
 - `services/rabbitmq/3/config/` - RabbitMQ configuration (rabbitmq.conf)
 - `services/redis/6/config/` - Redis configuration (redis.conf)

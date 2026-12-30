@@ -13,7 +13,7 @@ Every project runs on Dockworks and is set up the same way. The agent team (devo
 | Mail (development) | **Mailpit** | `dockworks_mailpit_1-21` | SMTP 1025 |
 | Reverse proxy / TLS | **Traefik** | `dockworks_traefik_3-8` | `*.ivoplas.dev` via dnsmasq + mkcert |
 
-Projects **use** these shared services and do not run their own copies. MinIO stays available (profile) only until the remaining users have migrated.
+Projects **use** these shared services and do not run their own copies. MinIO has been removed from Dockworks.
 
 ## 2. Project-specific services
 
