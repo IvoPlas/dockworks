@@ -5,6 +5,8 @@
     nieuwe reactie, niet aan het typen ──▶ pagina opnieuw, naar die reactie (na het laden; de browser zette je
       anders terug op de oude scrollplek, 30-12-2026)
     nieuwe reactie, wel aan het typen  ──▶ balk "Nieuwe reactie van … · tonen" (je tekst blijft staan)
+    nieuwe reactie van een mens (< 90 s), nog geen 👀 ──▶ "po-bot leest je bericht…" onderaan (meteen; daarna
+      geen 👀 = de PO reageert niet, de regel gaat weg)
     po-bot zette 👀 en antwoordde nog niet ──▶ "po-bot denkt na…" onderaan
     story in een wachtrij (stand van het werkverslag, regie) ──▶ "⏳ Wachten op een plek · nog 2 wachtenden
       vóór je" onderaan, zolang de PO niet nadenkt
@@ -13,7 +15,7 @@
 <script>
 (() => {
   if (!/^\/[^/]+\/[^/]+\/issues\/\d+\/?$/.test(location.pathname)) return;
-  const ELKE = 2000, BOT = 'po-bot';
+  const ELKE = 2000, BOT = 'po-bot', LEEST_MAX = 90000;
   let bezig = false;
 
   // Reacties uit een document: [{id, wie, oogjes}] (oogjes: po-bot reageerde met 👀)
@@ -23,7 +25,10 @@
     const a = el.querySelector('a.author');
     const wie = a ? ((a.getAttribute('href') || '').split('/').pop() || a.textContent.trim()) : '';
     const oog = el.querySelector('.segment.reactions [data-reaction-content="eyes"]');
-    return {id: +el.id.split('-')[1], wie, oogjes: !!oog && (oog.getAttribute('title') || '').includes(BOT)};
+    // Tijd van plaatsen: het eerste datetime-attribuut (kop van de reactie, <relative-time>)
+    const t = el.querySelector('[datetime]');
+    return {id: +el.id.split('-')[1], wie, oogjes: !!oog && (oog.getAttribute('title') || '').includes(BOT),
+            tijd: t ? Date.parse(t.getAttribute('datetime')) || 0 : 0};
   });
   const typt = () => [...document.querySelectorAll('textarea')]
     .some(t => t.offsetParent !== null && t.value.trim() !== '');
@@ -68,7 +73,7 @@
     d.textContent = tekst || '';
     d.style.display = tekst ? 'block' : 'none';
   };
-  const denkt = (ja) => regel('live-denkt', ja ? BOT + ' denkt na…' : '');
+  const denkt = (tekst) => regel('live-denkt', tekst);
 
   // Wachtrij uit de samenvatting van het werkverslag (regie): "Werkverslag (…) · stand: Wachten op een plek ·
   // nog 2 wachtenden vóór je" ─▶ "⏳ Wachten op een plek · nog 2 wachtenden vóór je". Geen wachtrij: ''
@@ -100,9 +105,11 @@
       // Laatste reactie van een mens met 👀 van po-bot, en daarna nog geen reactie van po-bot
       const mensen = cs.filter(c => c.wie && c.wie !== BOT && !/-bot$/.test(c.wie));
       const m = mensen[mensen.length - 1];
-      const nadenken = !!m && m.oogjes && !cs.some(c => c.id > m.id && c.wie === BOT);
-      denkt(nadenken);
-      regel('live-wacht', nadenken ? '' : wachtrij(doc));
+      const open = !!m && !cs.some(c => c.id > m.id && c.wie === BOT);
+      const tekst = !open ? '' : m.oogjes ? BOT + ' denkt na…'
+        : (Date.now() - m.tijd < LEEST_MAX ? BOT + ' leest je bericht…' : '');
+      denkt(tekst);
+      regel('live-wacht', tekst ? '' : wachtrij(doc));
     } catch (e) { /* even geen verbinding: volgende ronde opnieuw */ }
     finally { bezig = false; }
   }
