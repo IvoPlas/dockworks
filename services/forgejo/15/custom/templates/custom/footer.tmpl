@@ -2,7 +2,8 @@
   Live issuepagina: Forgejo ververst reacties niet zelf. Op een issue vraagt dit script elke 2 s (alleen als
   het tabblad zichtbaar is) dezelfde pagina op met de sessie van wie kijkt, en vergelijkt de reacties.
   De API kan dat niet: die weigert de sessie (403), alleen tokens tellen daar.
-    nieuwe reactie, niet aan het typen ──▶ pagina opnieuw, naar die reactie
+    nieuwe reactie, niet aan het typen ──▶ pagina opnieuw, naar die reactie (na het laden; de browser zette je
+      anders terug op de oude scrollplek, 30-12-2026)
     nieuwe reactie, wel aan het typen  ──▶ balk "Nieuwe reactie van … · tonen" (je tekst blijft staan)
     po-bot zette 👀 en antwoordde nog niet ──▶ "po-bot denkt na…" onderaan
     story in een wachtrij (stand van het werkverslag, regie) ──▶ "⏳ Wachten op een plek · nog 2 wachtenden
@@ -26,7 +27,18 @@
   });
   const typt = () => [...document.querySelectorAll('textarea')]
     .some(t => t.offsetParent !== null && t.value.trim() !== '');
-  const naar = (id) => { location.hash = 'issuecomment-' + id; location.reload(); };
+  // Na reload naar de nieuwe reactie scrollen: bij reload herstelt de browser de oude scrollplek in plaats van
+  // naar #issuecomment-… te springen. Het doel gaat via sessionStorage mee; nog eens na 'load' (afbeeldingen)
+  const DOEL = 'live-naar';
+  const naar = (id) => { sessionStorage.setItem(DOEL, id); location.hash = 'issuecomment-' + id; location.reload(); };
+  const doel = sessionStorage.getItem(DOEL);
+  if (doel) {
+    sessionStorage.removeItem(DOEL);
+    history.scrollRestoration = 'manual';
+    const ga = () => { const el = document.getElementById('issuecomment-' + doel); if (el) el.scrollIntoView({block: 'start'}); };
+    ga();
+    window.addEventListener('load', () => { ga(); setTimeout(ga, 300); });
+  }
 
   const balk = (tekst, klik) => {
     let b = document.getElementById('live-balk');
