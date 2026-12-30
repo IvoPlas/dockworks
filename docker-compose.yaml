@@ -30,9 +30,15 @@ services:
           - zaken-prd.ivoplas.dev
           - rustfs.ivoplas.dev
           - forgejo.ivoplas.dev
+          - airflow-dev.ivoplas.dev
+          - carbone-dev.ivoplas.dev
       zaken-dev: {aliases: *ivoplas-aliases}
       zaken-acc: {aliases: *ivoplas-aliases}
       zaken-prd: {aliases: *ivoplas-aliases}
+      # Airflow and Carbone (projects Airflow/ and Carbone/, same pattern as Zaken):
+      # own network per environment; Airflow calls Zaken and Carbone through Traefik.
+      airflow-dev: {aliases: *ivoplas-aliases}
+      carbone-dev: {aliases: *ivoplas-aliases}
     command:
       - "--api.dashboard=true"
       - "--api.insecure=false"
@@ -157,7 +163,14 @@ services:
       retries: 5
 
   mailpit_1-21:
-    <<: [*zaken-networks, *service-defaults]
+    <<: *service-defaults
+    # Zaken environments plus Airflow (task e-mails)
+    networks:
+      - dockworks-network
+      - zaken-dev
+      - zaken-acc
+      - zaken-prd
+      - airflow-dev
     build:
       context: ./services/mailpit/1-21
       dockerfile: Dockerfile
@@ -286,6 +299,27 @@ services:
       - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
     restart: unless-stopped
 
+  # Same as forgejo-runner, only for runs-on: nacht (regie avond.yml, the evening round):
+  # timeout 10h instead of 2h, capacity 1. Registered for owner ivoplas only.
+  forgejo-runner-nacht_12:
+    <<: *service-defaults
+    build:
+      context: ./services/forgejo-runner-nacht/12
+      dockerfile: Dockerfile
+    container_name: dockworks_forgejo-runner-nacht_12
+    user: "0:0"
+    command: ["/usr/local/bin/start-runner"]
+    stop_grace_period: 6m
+    depends_on:
+      - forgejo_15
+      - traefik_3-8
+    volumes:
+      - ${CONFIG_PATH:-./config}/forgejo-runner-nacht:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - forgejo-runner-ca:/ca
+      - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
+    restart: unless-stopped
+
   # Updates the Zaken OTAP stacks (zaken-config pipelines, runs-on: zaken-host).
   # Same paths as on the Mac, so docker compose in a job resolves the
   # checkouts' bind mounts exactly as when run by hand.
@@ -377,6 +411,10 @@ networks:
     name: zaken-acc
   zaken-prd:
     name: zaken-prd
+  airflow-dev:
+    name: airflow-dev
+  carbone-dev:
+    name: carbone-dev
 
 volumes:
   mysql_data:
