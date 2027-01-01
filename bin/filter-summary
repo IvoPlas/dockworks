@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Summary of what the Docker filters decided (agent-team#61/#64). Counts only: no request bodies, no logs are copied anywhere.
+#
+#   bin/filter-summary [--since 168h] [--clients "zaken regie"]
+#
+# Per client (one filter and one runner each):
+#   - how many decisions, would_allow / would_deny (or allow / deny after the switch to enforce), since when
+#   - every would_deny / deny per rule id, per route, and per job of the runner that was running at that moment
+#     ("job" = the runner's task number and repository; the runner has capacity 1, so the last task that started
+#     before the decision is the one that made it)
+#   - every would_allow per rule id, so it is visible which rules the jobs actually use
+#   - how many tasks the runner started per repository (every job must have been seen at least once)
+#
+# Test input: FILTER_SUMMARY_LOGDIR=<dir> reads <container>.log from that directory instead of `docker logs -t`.
+set -uo pipefail
+since=168h; clients="zaken regie"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --since) since=${2:?}; shift 2 ;;
+    --clients) clients=${2:?}; shift 2 ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+logs() { # <container>  (lines start with the timestamp)
+  if [ -n "${FILTER_SUMMARY_LOGDIR:-}" ]; then cat "$FILTER_SUMMARY_LOGDIR/$1.log" 2>/dev/null
+  else docker logs -t --since "$since" "$1" 2>&1; fi
+}
+
+for client in $clients; do
+  filter="dockworks_docker-filter-${client}_1"; runner="dockworks_forgejo-runner-${client}_12"
+  echo "== $client  (filter $filter, runner $runner, since $since)"
+  tasks="$(mktemp)"; decisions="$(mktemp)"
+  logs "$runner" | sed -n 's/^\([0-9TZ:.+-]*\) .*msg="task \([0-9]*\) repo is \([^ ]*\) .*/\1 \2 \3/p' > "$tasks"
+  logs "$filter" | grep ' msg=decision ' > "$decisions" || true
+  if [ ! -s "$decisions" ]; then echo "  no decisions in this period"; rm -f "$tasks" "$decisions"; echo; continue; fi
+  # one tagged line per decision, counted and formatted below (H = period, C = verdict, D1..D3 = refused, A = allowed)
+  awk -v tasks="$tasks" '
+    function kv(line, key) { if (match(line, key "=\"[^\"]*\"")) return substr(line, RSTART + length(key) + 2, RLENGTH - length(key) - 3)
+                             if (match(line, key "=[^ ]*")) return substr(line, RSTART + length(key) + 1, RLENGTH - length(key) - 1); return "-" }
+    BEGIN { while ((getline l < tasks) > 0) { split(l, a, " "); n++; ts[n] = a[1]; id[n] = a[2]; repo[n] = a[3] } close(tasks); j = 1 }
+    { t = $1; dec = kv($0, "decision"); rule = kv($0, "rule"); rt = kv($0, "route")
+      total++; if (!first) first = t; last = t
+      while (j < n && ts[j + 1] <= t) j++
+      job = (n > 0 && ts[j] <= t) ? "task " id[j] " " repo[j] : "no task seen before"
+      cnt[dec]++
+      if (dec ~ /deny/) { print "D1 " rule; print "D2 " rule " " rt; print "D3 " rule " <- " job } else print "A " rule }
+    END { printf "H decisions: %d   from %s   to %s\n", total, first, last; for (d in cnt) printf "C %s %d\n", d, cnt[d] }' "$decisions" |
+  sort | uniq -c | awk '
+    { n = $1; $1 = ""; sub(/^ /, ""); tag = $1; $1 = ""; sub(/^ /, "")
+      if (tag == "H") hdr = $0
+      else if (tag == "C") cnts = cnts sprintf("    %s\n", $0)
+      else { lines[tag] = lines[tag] sprintf("    %6d  %s\n", n, $0) } }
+    END { print "  " hdr; print "  per verdict:"; printf "%s", cnts
+          print "  refused (or would be refused), per rule:"; printf "%s", (lines["D1"] == "" ? "    none\n" : lines["D1"])
+          print "  ... per rule and route:"; printf "%s", lines["D2"]
+          print "  ... per rule and job (the runner task running at that moment):"; printf "%s", lines["D3"]
+          print "  allowed, per rule:"; printf "%s", lines["A"] }'
+  echo "  tasks started by the runner, per repository:"
+  if [ -s "$tasks" ]; then awk '{print $3}' "$tasks" | sort | uniq -c | awk '{printf "    %6d  %s\n", $1, $2}'; else echo "    none seen in this period"; fi
+  rm -f "$tasks" "$decisions"; echo
+done

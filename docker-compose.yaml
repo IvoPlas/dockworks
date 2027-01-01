@@ -349,6 +349,56 @@ services:
       - "${HOME}/Library/Application Support/mkcert/rootCA.pem:/dockworks-ca-src/rootCA.pem:ro"
     restart: unless-stopped
 
+  # Docker API filter for the two host-job runners (agent-team#61). The runners no longer mount the raw Docker
+  # socket: they talk to this filter over a unix socket in a named volume. The filter decides per request, from the rule
+  # table in services/docker-filter/1/rules.go (default deny), whether a job may do it. FILTER_MODE is report: every
+  # request is forwarded and the decision is only logged (would_allow / would_deny, with the rule id; no bodies, no
+  # query strings). Enforce (agent-team#64) is a reviewed change of this one line, after a week of reports.
+  # Read the log with bin/filter-summary; runbook: docs/runbooks/docker-filter.md. One filter per runner, so each runner
+  # has its own socket and its own log. No network at all: the filter only speaks unix sockets.
+  docker-filter-zaken_1: &docker-filter
+    image: dockworks-docker-filter:1
+    build:
+      context: ./services/docker-filter/1
+      dockerfile: Dockerfile
+    container_name: dockworks_docker-filter-zaken_1
+    network_mode: none
+    user: "0:0"             # root inside, to reach the socket; it has no capabilities and a read-only file system
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 10s
+    environment: &docker-filter-env
+      FILTER_MODE: report
+      FILTER_DEV_DOMAIN: dev.ivoplas.com
+      # What a job container may bind mount: the same folders the runners see (#62), and the public mkcert root.
+      FILTER_BIND_ROOTS: "${HOME}/Projects/IvoPlas/Zaken/project,${HOME}/Projects/IvoPlas/Zaken/stories/basis,${HOME}/Projects/IvoPlas/Zaken/stories/pipeline,${HOME}/Projects/IvoPlas/Zaken/stories/opruimen"
+      FILTER_BIND_FILES: "${HOME}/Library/Application Support/mkcert/rootCA.pem"
+      FILTER_CLIENT: zaken
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-filter-zaken:/run/docker-filter
+    healthcheck:
+      test: ["CMD", "/docker-filter", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging: &docker-filter-logging
+      driver: json-file
+      options: {max-size: "50m", max-file: "20"}
+
+  docker-filter-regie_1:
+    <<: *docker-filter
+    container_name: dockworks_docker-filter-regie_1
+    environment:
+      <<: *docker-filter-env
+      FILTER_CLIENT: regie
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-filter-regie:/run/docker-filter
+
   # Updates the Zaken OTAP stacks (zaken-config pipelines, runs-on: zaken-host).
   # Same paths as on the Mac, so docker compose in a job resolves the
   # checkouts' bind mounts exactly as when run by hand.
@@ -363,20 +413,23 @@ services:
     command: ["/usr/local/bin/start-runner"]
     environment:
       HOME: "${HOME}"
+      # Docker only through the filter (agent-team#61): no /var/run/docker.sock in this container
+      DOCKER_HOST: unix:///run/docker-filter/docker.sock
     depends_on:
-      - forgejo_15
-      - traefik_3-8
+      forgejo_15: {condition: service_started}
+      traefik_3-8: {condition: service_started}
+      docker-filter-zaken_1: {condition: service_healthy}
     # Only what the jobs write to, at the same paths as on the Mac: project/ and three folders of
     # stories/ (basis = database snapshots, pipeline and opruimen = lock files). The rest of the
     # tree (own working copies with .git, Taskfile and editor/agent settings that run as the user,
     # also those under stories/) and the mkcert folder (it holds the private key) are NOT mounted:
     # a job cannot plant code there or read the key. Only the three stories/ folders may be
     # created on the host (jobs create them themselves); project/ must exist, so a missing path
-    # fails loudly. tests/runner-mounts/run.sh proves this. (A job that reaches the Docker socket
-    # can still mount those folders itself; the Docker filter, agent-team#61, closes that route.)
+    # fails loudly. tests/runner-mounts/run.sh proves this. (A job that reaches the Docker API could still mount
+    # those folders itself: that is what the Docker filter is for, agent-team#61/#64.)
     volumes:
       - ${CONFIG_PATH:-./config}/forgejo-runner-zaken:/data
-      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-filter-zaken:/run/docker-filter:ro
       - &runner-mount-project
         type: bind
         source: "${HOME}/Projects/IvoPlas/Zaken/project"
@@ -450,12 +503,14 @@ services:
     environment:
       HOME: "${HOME}"
       RUNNER_NAME: regie-host
+      DOCKER_HOST: unix:///run/docker-filter/docker.sock
     depends_on:
-      - forgejo_15
-      - traefik_3-8
+      forgejo_15: {condition: service_started}
+      traefik_3-8: {condition: service_started}
+      docker-filter-regie_1: {condition: service_healthy}
     volumes:
       - ${CONFIG_PATH:-./config}/forgejo-runner-regie:/data
-      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-filter-regie:/run/docker-filter:ro
       # Same narrow mounts as forgejo-runner-zaken_12 (see there)
       - *runner-mount-project
       - *runner-mount-basis
@@ -491,3 +546,8 @@ volumes:
     name: dockworks_traefik_acme
   forgejo-runner-ca:
     name: forgejo-runner-ca
+  # The filters' sockets (one volume per runner; the filter writes, the runner reads)
+  docker-filter-zaken:
+    name: dockworks_docker-filter-zaken
+  docker-filter-regie:
+    name: dockworks_docker-filter-regie
