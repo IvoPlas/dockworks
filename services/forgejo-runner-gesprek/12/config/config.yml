@@ -16,7 +16,7 @@ runner:
   shutdown_timeout: 30m
   labels:
     - "gesprek:docker://node:22-bookworm"
-  # Same as forgejo-runner: trust *.ivoplas.dev (mkcert) in every job
+  # Same as forgejo-runner: trust the CA bundle in every job
   envs:
     NODE_EXTRA_CA_CERTS: /dockworks-ca/ca-bundle.crt
     SSL_CERT_FILE: /dockworks-ca/ca-bundle.crt

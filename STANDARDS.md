@@ -11,7 +11,7 @@ Every project runs on Dockworks and is set up the same way. The agent team (devo
 | Cache / key-value | **Redis 6** | `dockworks_redis_6` | Key prefix per app instance |
 | Message broker | **RabbitMQ 3** | `dockworks_rabbitmq_3` | One vhost + user per app instance |
 | Mail (development) | **Mailpit** | `dockworks_mailpit_1-21` | SMTP 1025 |
-| Reverse proxy / TLS | **Traefik** | `dockworks_traefik_3-8` | `*.ivoplas.dev` via dnsmasq + mkcert |
+| Reverse proxy / TLS | **Traefik** | `dockworks_traefik_3-8` | `*.dev.ivoplas.com`: public DNS → 127.0.0.1 (dnsmasq as offline fallback), publicly trusted Let's Encrypt wildcard certificates (DNS-01) |
 
 Projects **use** these shared services and do not run their own copies. MinIO has been removed from Dockworks.
 
@@ -33,7 +33,7 @@ Projects live at `~/Projects/IvoPlas/{Project}/` with a bare repo in `.repo/` an
 | Resource | Name |
 |---|---|
 | Compose project | `{project}-{nr}` |
-| URL | `https://{nr}.{project}.ivoplas.dev` |
+| URL | `https://{nr}.{project}.dev.ivoplas.com` |
 | MySQL | database/user `{project}_{nr}` |
 | RabbitMQ | vhost/user `{project}-{nr}` |
 | S3 bucket | `{project}-{nr}` |
