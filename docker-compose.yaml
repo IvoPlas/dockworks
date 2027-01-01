@@ -161,6 +161,10 @@ services:
     <<: [*zaken-networks, *service-defaults]
     profiles:
       - rabbitmq
+    # RabbitMQ keeps its data in mnesia/rabbit@<hostname>. Without a fixed hostname every recreate of the container
+    # starts an empty broker (users and vhosts gone, apps get ACCESS_REFUSED). This is the hostname of the node that
+    # holds the existing data; never change it without migrating that directory.
+    hostname: cc8ef07f5cbe
     build:
       context: ./services/rabbitmq/3
       dockerfile: Dockerfile
