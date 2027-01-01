@@ -16,3 +16,5 @@ runner:
     # Same HOME as on the Mac: the Zaken override mounts ${HOME}/Library/…/mkcert
     HOME: /Users/ivoplas
     USER: ivoplas
+    # Docker only through the filter (agent-team#61); the compose file sets the same variable on the container
+    DOCKER_HOST: unix:///run/docker-filter/docker.sock
