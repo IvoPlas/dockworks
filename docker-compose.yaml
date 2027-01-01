@@ -337,11 +337,40 @@ services:
     depends_on:
       - forgejo_15
       - traefik_3-8
+    # Only what the jobs write to, at the same paths as on the Mac: project/ and three folders of
+    # stories/ (basis = database snapshots, pipeline and opruimen = lock files). The rest of the
+    # tree (own working copies with .git, Taskfile and editor/agent settings that run as the user,
+    # also those under stories/) and the mkcert folder (it holds the private key) are NOT mounted:
+    # a job cannot plant code there or read the key. Only the three stories/ folders may be
+    # created on the host (jobs create them themselves); project/ must exist, so a missing path
+    # fails loudly. tests/runner-mounts/run.sh proves this. (A job that reaches the Docker socket
+    # can still mount those folders itself; the Docker filter, agent-team#61, closes that route.)
     volumes:
       - ${CONFIG_PATH:-./config}/forgejo-runner-zaken:/data
       - /var/run/docker.sock:/var/run/docker.sock
-      - "${HOME}/Projects/IvoPlas/Zaken:${HOME}/Projects/IvoPlas/Zaken"
-      - "${HOME}/Library/Application Support/mkcert:${HOME}/Library/Application Support/mkcert:ro"
+      - &runner-mount-project
+        type: bind
+        source: "${HOME}/Projects/IvoPlas/Zaken/project"
+        target: "${HOME}/Projects/IvoPlas/Zaken/project"
+        bind: {create_host_path: false}
+      - &runner-mount-basis
+        type: bind
+        source: "${HOME}/Projects/IvoPlas/Zaken/stories/basis"
+        target: "${HOME}/Projects/IvoPlas/Zaken/stories/basis"
+      - &runner-mount-pipeline
+        type: bind
+        source: "${HOME}/Projects/IvoPlas/Zaken/stories/pipeline"
+        target: "${HOME}/Projects/IvoPlas/Zaken/stories/pipeline"
+      - &runner-mount-opruimen
+        type: bind
+        source: "${HOME}/Projects/IvoPlas/Zaken/stories/opruimen"
+        target: "${HOME}/Projects/IvoPlas/Zaken/stories/opruimen"
+      - &runner-mount-mkcert-root
+        type: bind
+        source: "${HOME}/Library/Application Support/mkcert/rootCA.pem"
+        target: "${HOME}/Library/Application Support/mkcert/rootCA.pem"
+        read_only: true
+        bind: {create_host_path: false}
     restart: unless-stopped
 
   # Scale-to-zero for the Zaken stacks (acc, prd, story environments): a stack
@@ -398,8 +427,12 @@ services:
     volumes:
       - ${CONFIG_PATH:-./config}/forgejo-runner-regie:/data
       - /var/run/docker.sock:/var/run/docker.sock
-      - "${HOME}/Projects/IvoPlas/Zaken:${HOME}/Projects/IvoPlas/Zaken"
-      - "${HOME}/Library/Application Support/mkcert:${HOME}/Library/Application Support/mkcert:ro"
+      # Same narrow mounts as forgejo-runner-zaken_12 (see there)
+      - *runner-mount-project
+      - *runner-mount-basis
+      - *runner-mount-pipeline
+      - *runner-mount-opruimen
+      - *runner-mount-mkcert-root
     restart: unless-stopped
 networks:
   dockworks-network:
