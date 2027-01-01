@@ -1,0 +1,34 @@
+# Throwaway Traefik for testing the Let's Encrypt setup against the STAGING CA, next to (not instead of)
+# the real dockworks_traefik_3-8. Used only through tests/acme-staging/run.sh. It listens on
+# 127.0.0.1:18443/18080, has its own ACME storage volume and its own network, and touches nothing
+# of the running stack. It uses the same Dockerfile and the same resolver flags as production.
+services:
+  traefik_3-8:
+    container_name: acmetest_traefik
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:18443:443"
+      - "127.0.0.1:18080:80"
+    networks: !override
+      - acmetest
+    labels: !override []
+    volumes: !override
+      # read-only, like production: the docker provider finds the whoami probe container of run.sh (and, harmlessly, the
+      # real containers, whose routers cannot reach anything from this private network)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${ACMETEST_DYNAMIC:?set by run.sh}:/dynamic:ro
+      - acmetest_acme:/acme
+      - type: bind
+        source: ${CLOUDFLARE_DNS_ENV_FILE:-${HOME}/.config/agent-team/cloudflare-dns.env}
+        target: /run/secrets/cloudflare-dns.env
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  acmetest: {}
+
+  # (the probe container "acmetest_whoami" is started by run.sh with `docker run`, on the network acmetest_acmetest)
+
+volumes:
+  acmetest_acme: {}

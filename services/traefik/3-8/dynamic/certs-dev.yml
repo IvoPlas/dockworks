@@ -1,0 +1,18 @@
+# Publicly trusted certificate (Let's Encrypt, DNS-01) for every development host directly under
+# dev.ivoplas.com: forgejo., traefik., mailpit., zaken-prd., ... Wildcard names only, so the
+# Certificate Transparency logs never show which story numbers exist.
+#
+# The router exists only to make Traefik request and renew the certificate (`tls.domains`); its
+# rule never matches real traffic. Traefik serves the certificate to every router whose host is
+# covered by it. Per-project wildcards (*.{slug}.dev.ivoplas.com) are added next to this file by
+# `dockworks-cert add <Project>` (agent-team), as certs-{slug}.yml (not in git).
+http:
+  routers:
+    cert-anchor-dev:
+      rule: "Host(`cert-anchor.dev.ivoplas.com`) && Path(`/never`)"
+      entryPoints: [websecure]
+      service: noop@internal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: "*.dev.ivoplas.com"

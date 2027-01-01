@@ -18,20 +18,20 @@ services:
       dockerfile: Dockerfile
     container_name: dockworks_traefik_3-8
     restart: unless-stopped
-    # Lets containers reach *.ivoplas.dev through Traefik (inside Docker
+    # Lets containers reach *.dev.ivoplas.com through Traefik (inside Docker
     # those names otherwise resolve to the container's own 127.0.0.1).
     # Zaken OTAP: each environment is its own Zaken installation on its own
     # network (zaken-dev/acc/prd), so service names like "database" don't clash.
     networks:
       dockworks-network:
         aliases: &ivoplas-aliases
-          - zaken-dev.ivoplas.dev
-          - zaken-acc.ivoplas.dev
-          - zaken-prd.ivoplas.dev
-          - rustfs.ivoplas.dev
-          - forgejo.ivoplas.dev
-          - airflow-dev.ivoplas.dev
-          - carbone-dev.ivoplas.dev
+          - zaken-dev.dev.ivoplas.com
+          - zaken-acc.dev.ivoplas.com
+          - zaken-prd.dev.ivoplas.com
+          - rustfs.dev.ivoplas.com
+          - forgejo.dev.ivoplas.com
+          - airflow-dev.dev.ivoplas.com
+          - carbone-dev.dev.ivoplas.com
       zaken-dev: {aliases: *ivoplas-aliases}
       zaken-acc: {aliases: *ivoplas-aliases}
       zaken-prd: {aliases: *ivoplas-aliases}
@@ -44,7 +44,7 @@ services:
       - "--api.insecure=false"
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
-      - '--providers.docker.defaultRule=Host(`{{ normalize (index .Labels "com.docker.compose.service") }}.ivoplas.dev`)'
+      - '--providers.docker.defaultRule=Host(`{{ normalize (index .Labels "com.docker.compose.service") }}.dev.ivoplas.com`)'
       - "--providers.file.directory=/dynamic"
       - "--providers.file.watch=true"
       - "--entrypoints.web.address=:80"
@@ -53,19 +53,40 @@ services:
       - "--entrypoints.websecure.http.tls=true"
       - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      # Publicly trusted certificates: Let's Encrypt via DNS-01 on Cloudflare (issue agent-team#37).
+      # The certificates themselves are requested by the anchor routers in dynamic/certs-*.yml,
+      # wildcard names only (nothing in the Certificate Transparency logs reveals story numbers).
+      # Key type EC384: never EC256 (NSA/NIST guidance, owner note on the story).
+      # Staging for tests: ACME_CA_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory
+      - "--certificatesresolvers.letsencrypt.acme.storage=/acme/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.caServer=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+      - "--certificatesresolvers.letsencrypt.acme.keyType=EC384"
+      - "--certificatesresolvers.letsencrypt.acme.dnsChallenge.provider=cloudflare"
+      # Ask public resolvers, not the local dnsmasq, whether the challenge record is visible
+      - "--certificatesresolvers.letsencrypt.acme.dnsChallenge.resolvers=1.1.1.1:53,8.8.8.8:53"
       # Sablier: start a sleeping Zaken stack on the first request (see service sablier)
-      - "--experimental.plugins.sablier.modulename=github.com/sablierapp/sablier-traefik-plugin"
-      - "--experimental.plugins.sablier.version=v1.6.0"
+      # Vendored into the image at a fixed commit (services/traefik/3-8/Dockerfile), not downloaded at start.
+      - "--experimental.localPlugins.sablier.modulename=github.com/sablierapp/sablier-traefik-plugin"
     ports:
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./services/traefik/3-8/certs:/certs:ro
       - ./services/traefik/3-8/dynamic:/dynamic:ro
+      - traefik_acme:/acme
+      # Cloudflare DNS token (Let's Encrypt DNS-01). The path of the file is set in the git-ignored .env
+      # (CLOUDFLARE_DNS_ENV_FILE). The file is mounted read-only into this container ONLY; the entrypoint
+      # reads CF_DNS_API_TOKEN from it, so the value is not in this file, `docker compose config` or
+      # `docker inspect`. create_host_path: false, so a missing file fails loudly instead of creating a directory.
+      - type: bind
+        source: ${CLOUDFLARE_DNS_ENV_FILE:?set CLOUDFLARE_DNS_ENV_FILE in .env (path of the Cloudflare DNS token file)}
+        target: /run/secrets/cloudflare-dns.env
+        read_only: true
+        bind:
+          create_host_path: false
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.dashboard.rule=Host(`traefik.ivoplas.dev`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))"
+      - "traefik.http.routers.dashboard.rule=Host(`traefik.dev.ivoplas.com`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))"
       - "traefik.http.routers.dashboard.service=api@internal"
 
   mysql_8:
@@ -129,10 +150,10 @@ services:
       - rustfs_data:/data
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.rustfs.rule=Host(`rustfs.ivoplas.dev`)"
+      - "traefik.http.routers.rustfs.rule=Host(`rustfs.dev.ivoplas.com`)"
       - "traefik.http.routers.rustfs.service=rustfs"
       - "traefik.http.services.rustfs.loadbalancer.server.port=9000"
-      - "traefik.http.routers.rustfs-console.rule=Host(`rustfs-console.ivoplas.dev`)"
+      - "traefik.http.routers.rustfs-console.rule=Host(`rustfs-console.dev.ivoplas.com`)"
       - "traefik.http.routers.rustfs-console.service=rustfs-console"
       - "traefik.http.services.rustfs-console.loadbalancer.server.port=9001"
 
@@ -154,7 +175,7 @@ services:
       - rabbitmq_data:/var/lib/rabbitmq
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.rabbitmq.rule=Host(`rabbitmq.ivoplas.dev`)"
+      - "traefik.http.routers.rabbitmq.rule=Host(`rabbitmq.dev.ivoplas.com`)"
       - "traefik.http.services.rabbitmq.loadbalancer.server.port=15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
@@ -180,7 +201,7 @@ services:
       - "127.0.0.1:8025:8025"
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.mailpit.rule=Host(`mailpit.ivoplas.dev`)"
+      - "traefik.http.routers.mailpit.rule=Host(`mailpit.dev.ivoplas.com`)"
       - "traefik.http.services.mailpit.loadbalancer.server.port=8025"
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8025/"]
@@ -200,10 +221,10 @@ services:
       USER_GID: ${PGID:-20}
       TZ: ${TZ:-Europe/Amsterdam}
       FORGEJO____APP_NAME: "Dockworks Git"
-      FORGEJO__server__DOMAIN: forgejo.ivoplas.dev
-      FORGEJO__server__ROOT_URL: https://forgejo.ivoplas.dev
+      FORGEJO__server__DOMAIN: forgejo.dev.ivoplas.com
+      FORGEJO__server__ROOT_URL: https://forgejo.dev.ivoplas.com
       FORGEJO__server__HTTP_PORT: 3000
-      FORGEJO__server__SSH_DOMAIN: forgejo.ivoplas.dev
+      FORGEJO__server__SSH_DOMAIN: forgejo.dev.ivoplas.com
       FORGEJO__server__SSH_PORT: 2222
       # MySQL sinds 28-12-2026 (was SQLite: één schrijver tegelijk, 600 MB, traag onder de regie-tik).
       # Wachtwoord alleen in config/forgejo/gitea/conf/app.ini (PASSWD), niet hier: deze repo is openbaar.
@@ -213,6 +234,10 @@ services:
       FORGEJO__database__USER: forgejo
       # Logs van Actions na 5 dagen weg; de runs zelf na 7 dagen (services/forgejo/15/opruimen-runs.sql)
       FORGEJO__actions__LOG_RETENTION_DAYS: 5
+      # Identity string of hidden and bot addresses (<user>@noreply...), stored in Forgejo and in
+      # old commits. It is not a host name and nothing resolves it; pinned so the domain move
+      # does not break the link between commits and accounts (default would follow DOMAIN).
+      FORGEJO__service__NO_REPLY_ADDRESS: noreply.forgejo.ivoplas.dev
       FORGEJO__service__DISABLE_REGISTRATION: "true"
       FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
       # Bijlagen: de standaardlijst van Forgejo plus Visio (.vsdx/.vsd), draw.io en BPMN,
@@ -235,7 +260,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=dockworks-network"
-      - "traefik.http.routers.forgejo.rule=Host(`forgejo.ivoplas.dev`)"
+      - "traefik.http.routers.forgejo.rule=Host(`forgejo.dev.ivoplas.com`)"
       - "traefik.http.services.forgejo.loadbalancer.server.port=3000"
 
   # Vaste tunnel: Forgejo publiek op https://git.ivoplas.com voor Sharon, Afke en Bishoy.
@@ -458,5 +483,7 @@ volumes:
     driver: local
   rustfs_data:
     driver: local
+  traefik_acme:
+    name: dockworks_traefik_acme
   forgejo-runner-ca:
     name: forgejo-runner-ca

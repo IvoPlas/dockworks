@@ -45,3 +45,7 @@
 /services/traefik/3-2/certs/
 # TLS-certificaten en -sleutels (mkcert): nooit in git
 /services/traefik/*/certs/
+# Per-project wildcard certificate requests, written by `dockworks-cert add` (agent-team); certs-dev.yml is tracked
+/services/traefik/*/dynamic/certs-*.yml
+!/services/traefik/*/dynamic/certs-dev.yml
+# The Let's Encrypt account and certificates live in the Docker volume dockworks_traefik_acme, never in the repo

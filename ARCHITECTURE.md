@@ -62,7 +62,7 @@ dockworks/
 - **Container**: dockworks_rustfs_1-0-7 (profile `rustfs`)
 - **Ports**: 9000 (S3 API), 9001 (Console)
 - **Data Persistence**: rustfs_data volume
-- **Traefik Routes**: rustfs.ivoplas.dev, rustfs-console.ivoplas.dev
+- **Traefik Routes**: rustfs.dev.ivoplas.com, rustfs-console.dev.ivoplas.com
 
 ### 4. Mailpit 1-21 (services/mailpit/1-21)
 - **Purpose**: Email testing tool
@@ -96,8 +96,8 @@ All services are connected to the `dockworks-network` bridge network, enabling:
 ## Traefik Integration
 
 Services with web interfaces are accessible through Traefik using the following domains:
-- **RustFS S3 API**: https://rustfs.ivoplas.dev
-- **RustFS Console**: https://rustfs-console.ivoplas.dev
+- **RustFS S3 API**: https://rustfs.dev.ivoplas.com
+- **RustFS Console**: https://rustfs-console.dev.ivoplas.com
 - **Mailpit**: http://mailpit.localhost
 - **RabbitMQ Management**: http://rabbitmq.localhost
 - **Traefik Dashboard**: http://localhost:8080
